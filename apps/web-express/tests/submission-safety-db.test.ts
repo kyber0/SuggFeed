@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {safetyDb} from './support/submission-safety-db';
-import {tenantRpc,SCHOOL_A,STUDENT,CATEGORY_A} from './support/tenant-db';
+import {tenantRpc,SCHOOL_A,SCHOOL_B,STUDENT,CATEGORY_A} from './support/tenant-db';
+import {fetchWithCache} from '../src/lib/data';
+import {runWithSchool} from '../src/lib/school-scope';
 test('checked creation preserves receipts, holds unsafe text and charges quotas only once',async()=>{
  const db=await safetyDb();try{
  const args={p_owner_hash:'a'.repeat(64),p_request_id:'91000000-0000-4000-8000-000000000001',p_payload_hash:'b'.repeat(64),p_title:'Improve library seating',p_description:'Add comfortable seats to our campus library.',p_category_id:CATEGORY_A,p_anonymous:false,p_tracking_hash:null,p_form_version:null,p_answers:{},p_files:[]};
@@ -19,14 +21,31 @@ test('reports are unique, threshold hiding preserves workflow and review is admi
  const {IDEA_A,ADMIN_A,ADMIN_B}=await import('./support/tenant-db');
  await db.query("INSERT INTO school_memberships(school_id,user_id,role) VALUES($1,$2,'moderator')",[SCHOOL_A,ADMIN_B]);
  const action=(actor:string,name:string,data:Record<string,unknown>)=>tenantRpc(db,SCHOOL_A,actor,'submission_safety_action',{p_action:name,p_data:data});
+ const revision=async(school:string)=>(await db.query<{revision:string}>("SELECT coalesce((SELECT revision FROM school_content_revisions WHERE school_id=$1),0)::text AS revision",[school])).rows[0].revision;
+ const otherRevision=await revision(SCHOOL_B);
+ const publicRead=async()=>{
+   const contentRevision=await revision(SCHOOL_A);
+   const scope={id:SCHOOL_A,slug:'school-a',name:'School A',role:null,actorId:null,contentRevision};
+   return runWithSchool(scope,()=>Promise.all(['feed_safety_test','submission_'+IDEA_A].map(key=>fetchWithCache(key,async()=>{
+     const {rows}=await db.query<{id:string}>("SELECT id FROM submissions WHERE id=$1 AND school_id=$2 AND status='approved' AND safety_state='clear'",[IDEA_A,SCHOOL_A]);
+     return rows.map(row=>row.id);
+   }))));
+ };
+ assert.deepEqual(await publicRead(),[[IDEA_A],[IDEA_A]]);
  const policy={limit:20,windowSeconds:3600,reportThreshold:2};
  await action(STUDENT,'report',{id:IDEA_A,reason:'A report for administrator review.',policy});
  const duplicate=await action(STUDENT,'report',{id:IDEA_A,reason:'A duplicate must not count twice.',policy});assert.equal(duplicate.already_reported,true);
  await action(ADMIN_A,'report',{id:IDEA_A,reason:'A distinct report for school review.',policy});
+ assert.deepEqual(await publicRead(),[[],[]]);
  const row=(await db.query<{status:string;safety_state:string;safety_version:number}>('SELECT status,safety_state,safety_version FROM submissions WHERE id=$1',[IDEA_A])).rows[0];assert.equal(row.status,'approved');assert.equal(row.safety_state,'flagged');
  await assert.rejects(action(STUDENT,'queue',{}),/administrator/);await assert.rejects(action(ADMIN_B,'approve',{id:IDEA_A,version:row.safety_version,reason:'Moderators cannot approve safety flags.'}),/administrator/);
  assert.ok((await action(ADMIN_A,'queue',{})).items.some((r:{id:string})=>r.id===IDEA_A));
  await action(ADMIN_A,'approve',{id:IDEA_A,version:row.safety_version,reason:'Reviewed by a school administrator.'});assert.equal((await db.query<{safety_state:string}>('SELECT safety_state FROM submissions WHERE id=$1',[IDEA_A])).rows[0].safety_state,'clear');
+ assert.deepEqual(await publicRead(),[[IDEA_A],[IDEA_A]]);
+ const {safety_version:version}=(await db.query<{safety_version:number}>('SELECT safety_version FROM submissions WHERE id=$1',[IDEA_A])).rows[0];
+ await action(ADMIN_A,'urgent',{id:IDEA_A,version,urgent:true,reason:'An urgent concern needs administrator review.'});
+ assert.deepEqual(await publicRead(),[[],[]]);
+ assert.equal(await revision(SCHOOL_B),otherRevision);
  }finally{await db.close();}
 });
 

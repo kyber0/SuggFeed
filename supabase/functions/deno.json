@@ -1,7 +1,7 @@
 {
   "nodeModulesDir": "auto",
   "imports": {
-    "https://esm.sh/@supabase/supabase-js@2": "https://esm.sh/@supabase/supabase-js@2",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.112.3",
     "https://esm.sh/zod@3.24.1": "https://esm.sh/zod@3.24.1"
   },
   "lint": {

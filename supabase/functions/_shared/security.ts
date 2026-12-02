@@ -1,4 +1,4 @@
-import type { SupabaseClient, User } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 
 export function getCorsHeaders(request?: Request) {
   const allowed = Deno.env.get("ALLOWED_ORIGIN");
