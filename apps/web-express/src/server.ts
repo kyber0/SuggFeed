@@ -177,15 +177,6 @@ const generalApiLimiter = rateLimit({
   message: { success: false, error: "Too many requests — please slow down." },
 });
 
-// Write endpoints: 10 req / hour per IP
-const writeLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: "Submission limit reached. Please try again later." },
-});
-
 // Auth endpoints: 20 req / 15 min per IP
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -297,9 +288,6 @@ app.get('/api/feed-total',generalApiLimiter,publicFeedTotal);
 app.use(sharedWriteBudget);
 app.use('/api/', generalApiLimiter);
 app.use(schoolSubmissionsRouter);
-app.use('/api/submit', writeLimiter);
-app.use('/api/vote', writeLimiter);
-app.use('/api/comments', writeLimiter);
 app.use('/', homeRouter);
 app.use('/feed', feedRouter);
 app.use('/idea', ideaRouter);

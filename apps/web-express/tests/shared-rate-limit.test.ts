@@ -31,10 +31,10 @@ before(async () => {
     const app = express(); app.set('trust proxy', true);
     app.use((req, _res, next) => {
       req.session = { user: req.headers['x-test-account'] ? { id: String(req.headers['x-test-account']) } : null } as any;
-      if (req.headers['x-test-school']) return runWithSchool({ id: String(req.headers['x-test-school']), slug: 'test', name: 'Test', actorId: null, role: null }, next);
+      if (req.headers['x-test-school']) return runWithSchool({ id: String(req.headers['x-test-school']), slug: 'test', name: 'Test', actorId: req.session.user?.id ?? null, role: req.session.user ? 'student' : null }, next);
       next();
     });
-    app.use('/api', sharedWriteBudget);
+    app.use((req, res, next) => /^\/api\//i.test(req.path) ? sharedWriteBudget(req, res, next) : next());
     app.use('/auth', sharedAuthBudget);
     app.use('/schools', sharedAuthBudget);
     app.use((_req, res) => res.json({ success: true }));
@@ -49,6 +49,27 @@ after(async () => {
   await Promise.all(servers.map(server => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); })));
 });
 const request = (path: string, instance = 0, headers: Record<string,string> = {}, method = 'POST') => fetch(origins[instance] + path, { method, headers });
+
+test('votes and comments have separate durable allowances per school member or guest IP', async () => {
+  const alice = { 'x-test-school': 'school-a', 'x-test-account': 'alice' };
+  const bob = { ...alice, 'x-test-account': 'bob' };
+  const guest = { 'x-test-school': 'school-a' };
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await request('/api/vote/a', 0, alice)).status, 200);
+    assert.equal((await request('/api/comments/a', 0, alice)).status, 200);
+  }
+  assert.equal((await request('/api/submit', 0, alice)).status, 200);
+  for (const headers of [alice, guest]) {
+    const remaining = headers === alice ? 5 : 10;
+    for (let i = 0; i < remaining; i++) assert.equal((await request('/api/vote/a', i % 2, headers)).status, 200);
+    const rejected = await request('/API/VOTE/b/', 1, headers);
+    assert.equal(rejected.status, 429);
+    assert.ok(rejected.headers.get('retry-after'));
+    assert.equal((await request('/api/comments/b', 1, headers)).status, 200);
+  }
+  assert.equal((await request('/api/vote/a', 1, bob)).status, 200);
+  assert.ok(calls.some(call => call.p_limit === 10 && call.p_window_seconds === 3600));
+});
 
 test('auth budget is shared by separate server instances; school invitation paths do not create keys', async () => {
   for (let i = 0; i < 20; i++) assert.equal((await request('/auth/session', i % 2)).status, 200);
