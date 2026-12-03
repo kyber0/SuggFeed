@@ -1,6 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHmac } from 'node:crypto';
@@ -28,7 +29,7 @@ before(async () => {
     return { data: [{ allowed: count <= budget.p_limit, retry_after: 900 }], error: null };
   }) as unknown as typeof supabasePlatform.rpc;
   for (let i = 0; i < 2; i++) {
-    const app = express(); app.set('trust proxy', true);
+    const app = express(); app.set('trust proxy', 'loopback');
     app.use((req, _res, next) => {
       req.session = { user: req.headers['x-test-account'] ? { id: String(req.headers['x-test-account']) } : null } as any;
       if (req.headers['x-test-school']) return runWithSchool({ id: String(req.headers['x-test-school']), slug: 'test', name: 'Test', actorId: req.session.user?.id ?? null, role: req.session.user ? 'student' : null }, next);
@@ -36,7 +37,8 @@ before(async () => {
     });
     app.use((req, res, next) => /^\/api\//i.test(req.path) ? sharedWriteBudget(req, res, next) : next());
     app.use('/auth', sharedAuthBudget);
-    app.use('/schools', schoolAuthBudget);
+    // Keep the fixture's HTTP cap above the budgets these tests exercise.
+    app.use('/schools', rateLimit({ limit: 1000 }), schoolAuthBudget);
     app.post('/schools/join/cspc', sharedJoinBudget, (_req, res) => res.json({ success: true }));
     app.use((_req, res) => res.json({ success: true }));
     const server = await new Promise<Server>(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
