@@ -70,4 +70,11 @@ test('navigation stays on current origin and logout clears both sessions', async
   assert.equal(second.calls.find(call => call[0] === 'replace')[1], '/account/home');
 });
 
+test('ordinary Google global takes no arguments and sends no domain hint', async () => {
+  const {window, calls} = browser();
+  assert.equal(window.sfStartGoogleSignIn.length, 0);
+  await window.sfStartGoogleSignIn();
+  assert.equal(calls.find(call => call[0] === 'oauth')[1].options.queryParams, undefined);
+});
+
 export {};

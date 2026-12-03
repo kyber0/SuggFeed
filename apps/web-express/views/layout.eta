@@ -74,7 +74,7 @@
 <% } %>
 
 <!-- Client-side auth state sync -->
-<script defer src="/js/auth.js?v=20261026-idle-session"></script>
+<script defer src="/js/auth.js?v=20261203-cspc-signin"></script>
 
 <%~ include('partials/session-idle',it) %>
 

@@ -169,6 +169,21 @@
       forgetRecovery();
       await window.sfSyncSession(session);
       if (expired) return;
+      let cspc = false;
+      try { cspc = sessionStorage.getItem('sf-cspc-auth') === '1'; sessionStorage.removeItem('sf-cspc-auth'); } catch {}
+      if (cspc) {
+        const controller = new AbortController();
+        const joinTimeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          const response = await fetch('/schools/join/cspc', {method:'POST', credentials:'same-origin', signal:controller.signal});
+          if (response.ok) {
+            const body = await response.json();
+            if (typeof body?.redirect === 'string' && body.redirect.startsWith('/s/')) {
+              window.sfAuthNavigate(body.redirect); return;
+            }
+          }
+        } catch {} finally { clearTimeout(joinTimeout); }
+      }
       let destination = title.dataset?.returnTo || '/schools';
       try { destination = sessionStorage.getItem('sf-auth-return') || destination; sessionStorage.removeItem('sf-auth-return'); } catch {}
       if (!/^\/(?:s\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\/|[?#]|$)|platform\/(?:schools|customization)(?:[/?#]|$)|schools\/invitations\/[^/]+$|account\/security(?:[?#]|$))/.test(destination) || destination.includes('\\') || /[\u0000-\u0020\u007f]/.test(destination)) destination = '/schools';

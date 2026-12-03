@@ -41,6 +41,8 @@
       <span>Continue with Google</span>
     </button>
 
+    <button type="button" id="btn-cspc-auth" class="am-btn-google">Continue with your CSPC account</button>
+
     <div class="am-divider"><span>or</span></div>
 
     <!-- Sign In Panel -->

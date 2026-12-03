@@ -7,6 +7,7 @@ import { platformAuthority, schoolLanding, safeAccountReturn } from '../lib/navi
 import { invitationEmailConfigured, invitationRoles, sendSchoolInvitation, type InvitationRole } from '../lib/invitation-email';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { supabasePlatform } from '../lib/supabase';
+import { sharedJoinBudget } from '../lib/shared-rate-limit';
 import { legalDetails } from '../lib/legal';
 import { DEMO_SCHOOL_ID, allowSchoolApplication, invitationHash, invitationToken, schoolApplicationsConfigured, schoolSettingFields, validInvitationToken } from '../lib/school-onboarding';
 
@@ -65,6 +66,18 @@ router.get('/schools', run(async (req, res) => {
     studentAccess={...access.data,discover:(access.data?.discover||[]).filter((school:{slug:string})=>!domainSlugs.has(school.slug))};
   }
   return res.render('school-directory', { title: 'Your schools — SuggFeed', schools, applications, joinOptions, studentAccess,find,studentNotice:req.query.studentNotice==='requested'?'Your access request was sent. Your school administrator will review it.':'', applicationEnabled: schoolApplicationsConfigured(), legal: legalDetails(), saved: req.query.saved === '1' });
+}));
+router.post('/schools/join/cspc',sharedJoinBudget,run(async(req,res)=>{
+  const user=await confirmedAccount(req,res);if(!user)return;
+  if(await platformAuthority(req,res))return res.status(403).json({error:'Platform accounts cannot auto-join.'});
+  if(user.email.slice(user.email.lastIndexOf('@')+1).toLowerCase()!=='my.cspc.edu.ph')return res.status(403).json({error:'A CSPC student email is required.'});
+  const {data:domain,error}=await supabasePlatform.from('school_email_domains').select('id,domain,verification_token').eq('domain','my.cspc.edu.ph').eq('join_enabled',true).not('verified_at','is',null).maybeSingle();
+  if(error)return res.status(503).json({error:'School joining unavailable.'});
+  if(!domain || !await schoolDomainProofPresent(domain.domain,domain.verification_token))return res.status(409).json({error:'School domain verification unavailable.'});
+  const {data:school,error:joinError}=await supabasePlatform.rpc('join_school_by_email_domain',{p_actor:user.id,p_domain:domain.id});
+  if(joinError || !school)return res.status(409).json({error:'School access unavailable.'});
+  const redirect=school.role==='student'?schoolLanding(school,'student'):'';
+  return res.json(redirect.startsWith('/s/')?{redirect}:{});
 }));
 router.post('/schools/join',run(async(req,res)=>{
   const user=await confirmedAccount(req,res);if(!user)return;

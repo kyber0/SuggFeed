@@ -117,6 +117,10 @@
         window.sfAuthNavigate();
     };
     window.sfStartGoogleSignIn = async function () {
+        try {
+            sessionStorage.removeItem('sf-cspc-auth');
+        }
+        catch (_) { }
         await window.sfAuthReady;
         window.sfSubmissionRecovery?.preserveForSignIn();
         try {
@@ -132,6 +136,35 @@
             throw new Error('Google sign-in is unavailable. Please try again.');
         window.location.assign(result.data.url);
     };
+    document.querySelectorAll('#btn-cspc-auth').forEach(function (button) {
+        button.addEventListener('click', async function () {
+            button.disabled = true;
+            try {
+                await window.sfAuthReady;
+                window.sfSubmissionRecovery?.preserveForSignIn();
+                try {
+                    sessionStorage.setItem('sf-cspc-auth', '1');
+                }
+                catch (_) { }
+                var result = await sb.auth.signInWithOAuth({
+                    provider: 'google', options: { redirectTo: window.location.origin + '/auth/callback', skipBrowserRedirect: true, queryParams: { hd: 'my.cspc.edu.ph' } }
+                });
+                if (result.error)
+                    throw result.error;
+                if (!result.data.url)
+                    throw new Error('Google sign-in is unavailable. Please try again.');
+                window.location.assign(result.data.url);
+            }
+            catch (error) {
+                try {
+                    sessionStorage.removeItem('sf-cspc-auth');
+                }
+                catch (_) { }
+                button.disabled = false;
+                window.sfToast?.(error.message || 'Could not start sign-in. Please try again.', 'error');
+            }
+        });
+    });
     window.sfSignOut = async function () {
         await request('/auth/signout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         // Clear this browser's Supabase session too, so it cannot silently log back in.
