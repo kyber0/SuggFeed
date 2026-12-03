@@ -1,11 +1,12 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHmac } from 'node:crypto';
 import { supabasePlatform } from '../src/lib/supabase';
-import { sharedWriteBudget, sharedAuthBudget } from '../src/lib/shared-rate-limit';
+import { sharedWriteBudget, sharedAuthBudget, schoolAuthBudget, sharedJoinBudget } from '../src/lib/shared-rate-limit';
 import { runWithSchool } from '../src/lib/school-scope';
 
 const secret = 'test-only-budget-secret-of-at-least-32-characters';
@@ -28,7 +29,7 @@ before(async () => {
     return { data: [{ allowed: count <= budget.p_limit, retry_after: 900 }], error: null };
   }) as unknown as typeof supabasePlatform.rpc;
   for (let i = 0; i < 2; i++) {
-    const app = express(); app.set('trust proxy', true);
+    const app = express(); app.set('trust proxy', 'loopback');
     app.use((req, _res, next) => {
       req.session = { user: req.headers['x-test-account'] ? { id: String(req.headers['x-test-account']) } : null } as any;
       if (req.headers['x-test-school']) return runWithSchool({ id: String(req.headers['x-test-school']), slug: 'test', name: 'Test', actorId: req.session.user?.id ?? null, role: req.session.user ? 'student' : null }, next);
@@ -36,7 +37,9 @@ before(async () => {
     });
     app.use((req, res, next) => /^\/api\//i.test(req.path) ? sharedWriteBudget(req, res, next) : next());
     app.use('/auth', sharedAuthBudget);
-    app.use('/schools', sharedAuthBudget);
+    // Keep the fixture's HTTP cap above the budgets these tests exercise.
+    app.use('/schools', rateLimit({ limit: 1000 }), schoolAuthBudget);
+    app.post('/schools/join/cspc', sharedJoinBudget, (_req, res) => res.json({ success: true }));
     app.use((_req, res) => res.json({ success: true }));
     const server = await new Promise<Server>(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
     servers.push(server); origins.push(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
@@ -107,4 +110,27 @@ test('missing configuration, provider failures and malformed responses fail clos
     assert.equal(response.status, 503); assert.equal(response.headers.get('retry-after'), null);
     assert.equal((await response.text()).includes('private provider error'), false);
   }
+});
+
+test('join budgets use separate keys and remain independent of exhausted auth', async () => {
+  const key = (category: string, kind: string, identity: string) => createHmac('sha256', secret).update(JSON.stringify(['request-budget-v1',category,kind,identity])).digest('hex');
+  const headers = { 'x-test-account': 'joiner' };
+  assert.equal((await request('/auth/session',0,headers)).status,200);
+  const authCounts = new Map(counts);
+  calls = [];
+  assert.equal((await request('/schools/join/cspc?intent=student',0,headers)).status,200);
+  assert.deepEqual(calls.map(c=>[c.p_key,c.p_limit,c.p_window_seconds]),[
+    [key('join','ip','127.0.0.1'),200,900],[key('join','account','joiner'),20,900]]);
+  for(const [k,v] of authCounts) assert.equal(counts.get(k),v);
+  counts.set(key('auth','ip','127.0.0.1'),20);
+  assert.equal((await request('/schools/join/cspc',0,headers)).status,200);
+  assert.equal((await request('/schools/apply')).status,429);
+});
+
+test('join account quota spans IPs and leaves auth available', async () => {
+  for(let i=0;i<20;i++) assert.equal((await request('/schools/join/cspc',i%2,{
+    'x-test-account':'joiner','x-forwarded-for':`192.0.2.${i+1}`
+  })).status,200);
+  assert.equal((await request('/schools/join/cspc',0,{'x-test-account':'joiner','x-forwarded-for':'198.51.100.1'})).status,429);
+  assert.equal((await request('/auth/session',0,{'x-test-account':'joiner'})).status,200);
 });

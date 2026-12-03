@@ -38,7 +38,7 @@ import schoolMembersRouter from './routes/school-members';
 import schoolSubmissionsRouter from './routes/school-submissions';
 import schoolBrandingRouter from './routes/school-branding';
 import schoolCustomizationRouter from './routes/school-customization';
-import { sharedWriteBudget, sharedAuthBudget } from './lib/shared-rate-limit';
+import { sharedWriteBudget, sharedAuthBudget, schoolAuthBudget } from './lib/shared-rate-limit';
 import "./types"; // session augmentation
 import { supabase as publicSupabase, supabaseService, supabasePlatform, supabaseUrl, supabaseAnonKey } from "./lib/supabase";
 
@@ -251,7 +251,7 @@ app.get(["/health", "/api/health"], readiness);
 /* Global identity and school onboarding routes. */
 app.use(sessionActivityRouter);
 app.use('/auth', sharedAuthBudget, (req,res,next) => req.method === 'POST' ? authLimiter(req,res,next) : next(), authRouter);
-app.use(['/schools','/platform','/s/:schoolSlug/admin'],sharedAuthBudget);
+app.use(['/schools','/platform','/s/:schoolSlug/admin'],schoolAuthBudget);
 app.use(navigationContext);
 app.use('/account/security', accountSecurityRouter);
 app.use('/', schoolCustomizationRouter);

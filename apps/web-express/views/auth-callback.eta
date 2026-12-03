@@ -32,4 +32,4 @@
  </section>
 </main>
 
-<script defer src="/js/auth-callback.js?v=20261020-security"></script>
+<script defer src="/js/auth-callback.js?v=20261203-cspc-signin"></script>

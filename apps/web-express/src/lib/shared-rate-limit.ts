@@ -5,7 +5,7 @@ import { supabasePlatform } from './supabase';
 import {ipKeyGenerator} from 'express-rate-limit';
 import '../types';
 
-function sharedBudget(category: 'write' | 'auth' | 'activity'): RequestHandler {
+function sharedBudget(category: 'write' | 'auth' | 'activity' | 'join'): RequestHandler {
   return async (req, res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
     const secret = process.env.SESSION_SECRET;
@@ -18,7 +18,7 @@ function sharedBudget(category: 'write' | 'auth' | 'activity'): RequestHandler {
     const identities: [string, string, number][] = [
       ['ip', ip, category === 'auth' ? 20 : category === 'activity' ? 2000 : 200],
     ];
-    if (req.session?.user?.id) identities.push(['account', req.session.user.id, category === 'auth' ? 20 : category === 'activity' ? 60 : 120]);
+    if (req.session?.user?.id) identities.push(['account', req.session.user.id, category === 'auth' ? 20 : category === 'activity' ? 60 : category === 'join' ? 20 : 120]);
     const school = currentSchool();
     if (school) identities.push(['school', school.id, 1000]);
     const budgets = identities.map(([kind, identity, limit]) => ({ category: String(category), kind, identity, limit, windowSeconds: 900 }));
@@ -58,3 +58,9 @@ export const sharedWriteBudget = sharedBudget('write');
 export const sharedAuthBudget = sharedBudget('auth');
 
 export const sharedActivityBudget = sharedBudget('activity');
+
+export const sharedJoinBudget = sharedBudget('join');
+export const schoolAuthBudget: RequestHandler = (req, res, next) => {
+  if (req.method === 'POST' && req.originalUrl.split('?')[0] === '/schools/join/cspc') return next();
+  return sharedAuthBudget(req, res, next);
+};
